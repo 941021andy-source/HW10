@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>湛藍深海：3D 絲滑翻轉版</title>
+    <style>
+        :root {
+            --sea-top: #0077b6;
+            --sea-bottom: #001219;
+            --coral: #ffca3a;
+            --sun-ray: rgba(255, 255, 255, 0.12);
+        }
+
+        body {
+            background: linear-gradient(180deg, var(--sea-top) 0%, var(--sea-bottom) 100%);
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            overflow: hidden;
+            perspective: 2000px;
+        }
+
+        /* 陽光透射 */
+        .sun-rays {
+            position: absolute;
+            top: -50%; left: -50%; width: 200%; height: 200%;
+            background: repeating-conic-gradient(from 0deg, transparent 0deg 20deg, var(--sun-ray) 25deg 30deg, transparent 35deg 50deg);
+            filter: blur(50px);
+            animation: rays-rotate 90s linear infinite;
+            z-index: -1;
+        }
+        @keyframes rays-rotate { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+        /* 互動魚群 */
+        .interactive-fish {
+            position: absolute;
+            font-size: 30px;
+            cursor: pointer;
+            z-index: 5;
+            user-select: none;
+            transition: transform 0.3s ease-out, opacity 0.3s;
+            filter: drop-shadow(0 5px 8px rgba(0,0,0,0.3));
+        }
+
+        .game-wrapper {
+            position: relative;
+            z-index: 10;
+            display: flex;
+            gap: 40px;
+            padding: 40px;
+            background: rgba(0, 0, 0, 0.25);
+            backdrop-filter: blur(15px);
+            border-radius: 40px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 40px 80px rgba(0,0,0,0.5);
+            transform: rotateX(10deg);
+        }
+
+        /* 巨型互動章魚 */
+        .toy-area {
+            position: absolute;
+            bottom: -50px;
+            left: -50px;
+            width: 150px;
+            height: 150px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            cursor: pointer;
+            z-index: 30;
+        }
+        .octopus-toy {
+            font-size: 100px; /* 大章魚 */
+            transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            filter: drop-shadow(0 15px 20px rgba(0,0,0,0.5));
+        }
+        .wiggle { animation: toy-wiggle 0.6s ease-in-out; }
+        @keyframes toy-wiggle {
+            0% { transform: scale(1) rotate(0deg); }
+            30% { transform: scale(1.3) rotate(20deg); }
+            60% { transform: scale(1.2) rotate(-20deg); }
+            100% { transform: scale(1) rotate(0deg); }
+        }
+
+        .side-panel { width: 180px; text-align: center; }
+        .score-box { background: rgba(255,255,255,0.1); padding: 15px; border-radius: 20px; margin-bottom: 15px; border: 2px solid transparent; transition: 0.3s; }
+        .active-turn { border-color: var(--coral); box-shadow: 0 0 20px var(--coral); }
+
+        /* 3D 棋盤 */
+        .board { 
+            display: grid; 
+            grid-template-columns: repeat(8, 60px); 
+            grid-template-rows: repeat(8, 60px); 
+            gap: 10px; 
+            background: rgba(255, 255, 255, 0.05); 
+            padding: 15px; 
+            border-radius: 20px; 
+        }
+        .cell { 
+            width: 60px; height: 60px; 
+            background: rgba(255, 255, 255, 0.05); 
+            border-radius: 8px; 
+            display: flex; justify-content: center; align-items: center; 
+            perspective: 600px; 
+            cursor: pointer;
+        }
+        
+        /* 3D 棋子核心 */
+        .piece { 
+            width: 52px; height: 52px; 
+            position: relative; 
+            transition: transform 0.8s cubic-bezier(0.4, 0, 0.2, 1); 
+            transform-style: preserve-3d;
+            display: none; /* 預設隱藏，放子時顯示 */
+        }
+        .piece.visible { display: block; }
+        .piece.is-white { transform: rotateY(180deg); }
+
+        .piece-face { 
+            position: absolute; width: 100%; height: 100%; 
+            border-radius: 50%; backface-visibility: hidden; 
+            display: flex; justify-content: center; align-items: center; 
+            font-size: 32px; 
+            box-shadow: 0 5px 15px rgba(0,0,0,0.4); 
+        }
+        .front { background: radial-gradient(circle at 30% 30%, #444, #000); }
+        .back { background: radial-gradient(circle at 35% 35%, #fff, #caf0f8); transform: rotateY(180deg); }
+
+        .hint-dot { 
+            width: 14px; height: 14px; 
+            background: rgba(255, 195, 58, 0.4); 
+            border: 2px solid var(--coral); 
+            border-radius: 50%; 
+            transition: 0.3s;
+        }
+        .hint-dot:hover { transform: scale(1.4); background: var(--coral); }
+
+        .ui-btn { width: 100%; padding: 12px; border-radius: 15px; border: none; background: var(--coral); font-weight: bold; cursor: pointer; margin-top: 10px; }
+    </style>
+</head>
+<body>
+
+<div class="sun-rays"></div>
+<div id="fish-tank"></div>
+
+<div class="game-wrapper">
+    <div class="toy-area" onclick="playWithToy()">
+        <div id="octopus" class="octopus-toy">🐙</div>
+    </div>
+
+    <div class="side-panel">
+        <h2 style="color: var(--coral); margin-bottom: 20px;">深海對決</h2>
+        <div class="score-box" id="p1-box">
+            <div style="font-size: 0.8rem; opacity: 0.7;" id="p1-label">🐳 隊</div>
+            <div style="font-size: 2.2rem; font-weight: 800; color: var(--coral);" id="b-score">2</div>
+        </div>
+        <div class="score-box" id="p2-box">
+            <div style="font-size: 0.8rem; opacity: 0.7;" id="p2-label">🐬 隊</div>
+            <div style="font-size: 2.2rem; font-weight: 800; color: #fff;" id="w-score">2</div>
+        </div>
+        <div style="font-size: 0.9rem; color: #94d2bd; margin: 10px 0;">🎣 捕魚數: <span id="f-count">0</span></div>
+        <button class="ui-btn" onclick="init()">重新開始</button>
+    </div>
+
+    <div class="board" id="board"></div>
+</div>
+
+<script>
+const SIZE = 8, EMPTY = 0, BLACK = 1, WHITE = 2;
+let board = [], currentPlayer = BLACK, isAnimating = false, fishCaught = 0;
+let currentBlackIcon = '🐳', currentWhiteIcon = '🐬';
+const blackPool = ['🐳', '🐙', '🐢', '🦈', '🦞'];
+const whitePool = ['🐬', '🐡', '🦑', '🦀', '🐠'];
+
+function playWithToy() {
+    const octo = document.getElementById('octopus');
+    octo.classList.remove('wiggle');
+    void octo.offsetWidth;
+    octo.classList.add('wiggle');
+}
+
+function spawnFish() {
+    const tank = document.getElementById('fish-tank');
+    const f = document.createElement('div');
+    f.className = 'interactive-fish';
+    f.innerText = ['🐠','🐟','🐡','🐬','🐙'][Math.floor(Math.random()*5)];
+    let isRight = Math.random() > 0.5;
+    let startX = isRight ? window.innerWidth + 50 : -50;
+    f.style.transform = isRight ? 'scaleX(-1)' : 'scaleX(1)';
+    f.style.top = Math.random() * 90 + 'vh';
+    f.style.left = startX + 'px';
+    tank.appendChild(f);
+    f.onclick = (e) => {
+        e.stopPropagation(); fishCaught++;
+        document.getElementById('f-count').innerText = fishCaught;
+        playWithToy();
+        f.style.transform = 'scale(0)';
+        setTimeout(() => f.remove(), 300);
+    };
+    let pos = startX, speed = Math.random() * 2 + 1;
+    let move = setInterval(() => {
+        pos += isRight ? -speed : speed;
+        f.style.left = pos + 'px';
+        if(pos < -100 || pos > window.innerWidth + 100) { clearInterval(move); f.remove(); }
+    }, 20);
+}
+setInterval(spawnFish, 3000);
+
+// 初始化棋盤 DOM（只做一次）
+function buildBoard() {
+    const boardEl = document.getElementById("board");
+    boardEl.innerHTML = "";
+    for (let i = 0; i < SIZE; i++) {
+        for (let j = 0; j < SIZE; j++) {
+            const cell = document.createElement("div");
+            cell.className = "cell";
+            cell.id = `cell-${i}-${j}`;
+            
+            const piece = document.createElement("div");
+            piece.className = "piece";
+            piece.id = `piece-${i}-${j}`;
+            piece.innerHTML = `<div class="piece-face front"></div><div class="piece-face back"></div>`;
+            
+            cell.appendChild(piece);
+            boardEl.appendChild(cell);
+        }
+    }
+}
+
+function init() {
+    if (!document.getElementById('cell-0-0')) buildBoard();
+    
+    currentBlackIcon = blackPool[Math.floor(Math.random() * blackPool.length)];
+    currentWhiteIcon = whitePool[Math.floor(Math.random() * whitePool.length)];
+    document.getElementById('p1-label').innerText = `${currentBlackIcon} 隊`;
+    document.getElementById('p2-label').innerText = `${currentWhiteIcon} 隊`;
+
+    board = Array.from({length: SIZE}, () => Array(SIZE).fill(EMPTY));
+    board[3][3] = WHITE; board[3][4] = BLACK;
+    board[4][3] = BLACK; board[4][4] = WHITE;
+    currentPlayer = BLACK;
+    isAnimating = false;
+    refreshUI();
+}
+
+// 刷新視覺狀態而不重建 DOM
+function refreshUI() {
+    const validMoves = getValidMoves(currentPlayer);
+    for (let i = 0; i < SIZE; i++) {
+        for (let j = 0; j < SIZE; j++) {
+            const cell = document.getElementById(`cell-${i}-${j}`);
+            const piece = document.getElementById(`piece-${i}-${j}`);
+            const state = board[i][j];
+
+            // 移除舊提示
+            const oldHint = cell.querySelector('.hint-dot');
+            if (oldHint) oldHint.remove();
+            cell.onclick = null;
+
+            if (state !== EMPTY) {
+                piece.classList.add('visible');
+                piece.classList.toggle('is-white', state === WHITE);
+                piece.querySelector('.front').innerText = currentBlackIcon;
+                piece.querySelector('.back').innerText = currentWhiteIcon;
+            } else {
+                piece.classList.remove('visible');
+                if (!isAnimating && currentPlayer === BLACK && validMoves.some(m => m[0] === i && m[1] === j)) {
+                    const hint = document.createElement("div");
+                    hint.className = "hint-dot";
+                    cell.appendChild(hint);
+                    cell.onclick = () => playerMove(i, j);
+                }
+            }
+        }
+    }
+    updateScore();
+}
+
+async function executeMove(x, y, player) {
+    isAnimating = true;
+    board[x][y] = player;
+    refreshUI(); // 先秀出落子
+    
+    await new Promise(r => setTimeout(r, 400));
+    
+    const opp = player === BLACK ? WHITE : BLACK;
+    const directions = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+    
+    let toFlip = [];
+    for (const [dx, dy] of directions) {
+        let nx = x + dx, ny = y + dy, temp = [];
+        while (nx>=0 && nx<8 && ny>=0 && ny<8 && board[nx][ny] === opp) {
+            temp.push([nx, ny]); nx += dx; ny += dy;
+        }
+        if (temp.length > 0 && nx>=0 && nx<8 && ny>=0 && ny<8 && board[nx][ny] === player) {
+            toFlip.push(...temp);
+        }
+    }
+
+    // 一個一個序時翻轉
+    for (const [fx, fy] of toFlip) {
+        board[fx][fy] = player;
+        const piece = document.getElementById(`piece-${fx}-${fy}`);
+        piece.classList.toggle('is-white', player === WHITE);
+        await new Promise(r => setTimeout(r, 100)); // 翻轉間隔
+    }
+    
+    await new Promise(r => setTimeout(r, 400)); // 等待最後一顆動畫跑完
+    isAnimating = false;
+    refreshUI();
+}
+
+async function playerMove(x, y) {
+    if (isAnimating) return;
+    await executeMove(x, y, BLACK);
+    currentPlayer = WHITE;
+    refreshUI();
+    if (getValidMoves(WHITE).length > 0) setTimeout(cpuMove, 600);
+    else { currentPlayer = BLACK; refreshUI(); checkGameOver(); }
+}
+
+async function cpuMove() {
+    const moves = getValidMoves(WHITE);
+    if (moves.length > 0) {
+        const move = moves[Math.floor(Math.random() * moves.length)];
+        await executeMove(move[0], move[1], WHITE);
+    }
+    currentPlayer = BLACK;
+    refreshUI();
+    checkGameOver();
+}
+
+function getValidMoves(p) {
+    let moves = [];
+    for(let i=0; i<8; i++) for(let j=0; j<8; j++) if(canFlip(i,j,p)) moves.push([i,j]);
+    return moves;
+}
+
+function canFlip(x, y, p) {
+    if (board[x][y] !== EMPTY) return false;
+    const opp = p === BLACK ? WHITE : BLACK;
+    return [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]].some(([dx, dy]) => {
+        let nx = x + dx, ny = y + dy, c = 0;
+        while (nx>=0 && nx<8 && ny>=0 && ny<8 && board[nx][ny] === opp) { nx += dx; ny += dy; c++; }
+        return c > 0 && nx>=0 && nx<8 && ny>=0 && ny<8 && board[nx][ny] === p;
+    });
+}
+
+function updateScore() {
+    document.getElementById("b-score").innerText = board.flat().filter(v=>v===BLACK).length;
+    document.getElementById("w-score").innerText = board.flat().filter(v=>v===WHITE).length;
+    document.getElementById("p1-box").classList.toggle('active-turn', currentPlayer === BLACK);
+    document.getElementById("p2-box").classList.toggle('active-turn', currentPlayer === WHITE);
+}
+
+function checkGameOver() {
+    if (getValidMoves(BLACK).length === 0 && getValidMoves(WHITE).length === 0) alert("遊戲結束！");
+}
+
+init();
+</script>
+</body>
+</html>
